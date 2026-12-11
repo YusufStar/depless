@@ -1,0 +1,18 @@
+{
+  "name": "depless",
+  "version": "0.1.0",
+  "description": "See what your code really uses from each dependency, what it pulls in, and which ones you can remove or inline.",
+  "type": "module",
+  "bin": { "depless": "dist/cli.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test \"test/*.test.ts\"",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "keywords": ["dependencies", "supply-chain", "node_modules", "bundle-size", "npm", "audit", "cli"],
+  "license": "MIT",
+  "dependencies": { "oxc-parser": "^0.162.0" },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^7.0.2" }
+}
