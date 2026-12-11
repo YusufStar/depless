@@ -1,6 +1,6 @@
 {
   "name": "depless",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See what your code really uses from each dependency, what it pulls in, and which ones you can remove or inline.",
   "type": "module",
   "bin": {
