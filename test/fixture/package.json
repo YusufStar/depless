@@ -1,0 +1,11 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": { "build": "cli-tool-bin src" },
+  "dependencies": {
+    "unused-pkg": "1.0.0", "tiny-utils": "1.0.0", "dyn-lib": "1.0.0", "peer-core": "1.0.0",
+    "peer-plugin": "1.0.0", "native-addon": "1.0.0", "has-hook-dep": "1.0.0", "ghost-pkg": "1.0.0",
+    "config-only": "1.0.0", "vue-only": "1.0.0"
+  },
+  "devDependencies": { "cli-tool": "1.0.0", "lonely-dev": "1.0.0", "@types/foo": "1.0.0" }
+}
