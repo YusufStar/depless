@@ -1,7 +1,7 @@
 {
   "name": "depless",
-  "version": "0.1.1",
-  "description": "See what your code really uses from each dependency, what it pulls in, and which ones you can remove or inline.",
+  "version": "0.2.0",
+  "description": "See what your code really uses from each dependency, then remove or inline the ones you don't need. Your coding agent writes the code, your tests check it, everything rolls back if they fail.",
   "type": "module",
   "bin": {
     "depless": "dist/cli.js"
@@ -24,7 +24,10 @@
     "bundle-size",
     "npm",
     "audit",
-    "cli"
+    "cli",
+    "unused-dependencies",
+    "claude-code",
+    "codex"
   ],
   "license": "MIT",
   "dependencies": {

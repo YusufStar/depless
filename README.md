@@ -1,6 +1,6 @@
 <h1 align="center">depless</h1>
 
-<p align="center"><b>See what your code really uses from each dependency, what each one drags into <code>node_modules</code>, and which ones you can remove or inline.</b><br>No account, no model, no tokens. One command.</p>
+<p align="center"><b>See what your code really uses from each dependency, what each one drags into <code>node_modules</code>, then remove or inline the ones you don't need.</b><br>No account, no model of its own, no tokens. Rolls back if your tests fail.</p>
 
 <p align="center">
 <a href="https://www.npmjs.com/package/depless"><img src="https://img.shields.io/npm/v/depless?style=flat&colorA=111111&colorB=2f7d4f&label=npm" alt="npm version"></a>
@@ -10,7 +10,9 @@
 </p>
 
 ```sh
-npx depless analyze
+npx depless analyze          # what each dependency costs, and what to do about it
+npx depless fix              # uninstall the ones nothing uses
+npx depless fix --inline     # your coding agent replaces the small ones; rolled back if tests fail
 ```
 
 Real output on [json-server](https://github.com/typicode/json-server) (shortened, [full run](docs/real-world.md#json-server)):
@@ -29,7 +31,7 @@ typescript (dev)    KEEP     -                       0           22.5 MB
 → 27 fewer packages, 1.8 MB less.
 ```
 
-`@tinyhttp/logger` is listed in json-server's `package.json` and imported nowhere. That took one command to find.
+`@tinyhttp/logger` is listed in json-server's `package.json` and imported nowhere. That took one command to find. The report ends with **Next steps**: the exact uninstall command for your package manager, and a prompt to paste into your coding agent for the INLINE ones.
 
 ## Why
 
@@ -41,6 +43,48 @@ Coding agents made it cheap to replace a small dependency with a few lines of yo
 - **What it costs.** Transitive packages and disk size for each dependency, with shared packages counted once.
 - **What it risks.** Install scripts anywhere in its tree, single maintainers, stale or deprecated versions.
 - **What to do.** A verdict per dependency, sorted so the biggest wins come first.
+
+## Fix
+
+### Remove what nothing uses
+
+```sh
+npx depless fix             # lists the REMOVE packages, asks, then uninstalls them
+npx depless fix --yes       # no question
+npx depless fix --dry-run   # show what would run, change nothing
+```
+
+It uses your package manager (npm, pnpm, yarn or bun, from `packageManager` or your lockfile) and touches nothing but the REMOVE packages.
+
+### Inline the small ones with your coding agent
+
+```sh
+npx depless fix --inline                 # uses claude, or codex if claude is not installed
+npx depless fix --inline --agent codex
+```
+
+1. Checks that you are in a git repository with no uncommitted changes, so every step can be undone.
+2. Hands the INLINE packages, and exactly what your code uses from each, to your coding agent ([Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex)), which writes local replacements.
+3. Scans again and uninstalls only the packages your code no longer imports. A package the agent did not replace stays installed.
+4. Runs your `typecheck` and `test` scripts. **If one fails, every change is rolled back** and your packages are reinstalled.
+5. Leaves the result uncommitted: review it with `git diff`, commit it yourself.
+
+depless has no model and needs no account: the code is written by the agent you already use, and your own tests are the safety net. Example run on a small project using `ms` and `escape-html`:
+
+```
+Remove, not imported or mentioned anywhere (1): is-number
+Inline with claude (2): escape-html ms
+Then run: npm run test; roll back if any fails.
+
+→ claude is writing local replacements…
+→ npm run test
+✔ cacheFor
+✔ safe
+
+Removed: is-number
+Inlined: escape-html ms
+Nothing is committed. Review with: git diff 3b06061
+```
 
 ## Install
 
@@ -97,6 +141,12 @@ depless analyze [dir]
   --offline                       skip the npm registry (no 1-maintainer, stale or deprecated flags)
   --fail-on <remove|inline|none>  exit 1 when a dependency gets this verdict or a stronger one (default: inline)
   --verbose                       list files that could not be parsed
+
+depless fix [dir]
+  --inline                        also replace INLINE packages with your coding agent, checked by your tests
+  --agent <claude|codex>          which agent (default: the first one installed)
+  --yes                           do not ask before changing anything
+  --dry-run                       print what would happen, change nothing
 ```
 
 ### In CI
@@ -113,7 +163,7 @@ npx depless analyze --fail-on remove
 
 ### JSON
 
-`--json` prints `{ "packages": [...], "summary": {...} }`. Each package has `name`, `dev`, `verdict`, `score`, `exports`, `ambiguous`, `transitiveCount`, `size`, `ownSize` and `risk`. The summary has `total`, `removable`, `freedPackages`, `freedBytes` and `unparsed`.
+`--json` prints `{ "packages": [...], "summary": {...}, "nextSteps": {...} }`. Each package has `name`, `dev`, `verdict`, `score`, `exports`, `ambiguous`, `imported`, `transitiveCount`, `size`, `ownSize` and `risk`. The summary has `total`, `removable`, `freedPackages`, `freedBytes` and `unparsed`. `nextSteps` has `packageManager`, `remove` (the uninstall command) and `inlinePrompt` (the prompt for your agent).
 
 ## Results
 
@@ -127,7 +177,7 @@ Run on popular projects, with every REMOVE checked by hand. Full output, commits
 
 ## Privacy
 
-depless reads your project on your machine. The only network traffic is one request per direct dependency to the npm registry, carrying nothing but the package name. It uses the registry npm is configured with (`npm_config_registry`), so private registries stay private. `--offline` turns the requests off.
+depless reads your project on your machine. The only network traffic is one request per direct dependency to the npm registry, carrying nothing but the package name. It uses the registry npm is configured with (`npm_config_registry`), so private registries stay private. `--offline` turns the requests off. `depless fix` makes no registry requests itself; `--inline` runs your coding agent, which follows its own settings.
 
 ## Limits
 
@@ -148,14 +198,14 @@ depless has one runtime dependency: the parser.
 
 ## Roadmap
 
-`depless record` and `depless gate`: record how your app calls a dependency, let your coding agent write the inline replacement, and replay every recorded call against it before the dependency is removed.
+`depless record` and `depless gate`: record how your app really calls a dependency, then replay every recorded call against the inlined code, so `--inline` is checked by behavior and not only by your tests.
 
 ## Contributing
 
 ```sh
 git clone https://github.com/YusufStar/depless && cd depless
 npm install
-npm test                                       # node:test, no network
+npm test                                       # node:test, no network, no real agent
 node src/cli.ts analyze test/fixture --offline # run from source
 ```
 

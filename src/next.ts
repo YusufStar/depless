@@ -19,12 +19,14 @@ export const uninstallArgs = (pm: Pm, names: string[]): string[] => [pm === 'npm
 export const uninstallCommand = (pm: Pm, names: string[]): string => [pm, ...uninstallArgs(pm, names)].join(' ');
 
 /** A prompt to paste into a coding agent, to replace small dependencies with local code. */
-export function agentPrompt(pkgs: { name: string; exports: string[] }[], pm: Pm): string {
-  return [
+export function agentPrompt(pkgs: { name: string; exports: string[] }[], pm: Pm, finish = true): string {
+  const lines = [
     'Replace these dependencies with small local functions in this codebase.',
     'Each line is a package and what the code uses from it:',
     ...pkgs.map((p) => `- ${p.name}: ${p.exports.join(', ')}`),
     'Keep the same behavior for every input the code passes, including edge cases and errors.',
-    `Then run \`${uninstallCommand(pm, pkgs.map((p) => p.name))}\` and the test suite.`,
-  ].join('\n');
+  ];
+  if (finish) lines.push(`Then run \`${uninstallCommand(pm, pkgs.map((p) => p.name))}\` and the test suite.`);
+  else lines.push('Change only the source code: do not install or uninstall packages, do not commit.');
+  return lines.join('\n');
 }

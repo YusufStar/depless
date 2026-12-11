@@ -12,6 +12,7 @@ export interface Row {
   score: number;
   exports: string[];
   ambiguous: boolean;
+  imported: boolean; // imported or required anywhere in the source
   transitiveCount: number;
   size: number; // itself plus its transitive packages
   ownSize: number;
@@ -85,6 +86,7 @@ export async function analyze(dir: string, offline: boolean): Promise<Result> {
       score: score(input),
       exports: [...(usage?.exports ?? [])].sort(),
       ambiguous: usage?.ambiguous ?? false,
+      imported: usage !== undefined,
       transitiveCount: d.tree.size,
       size: all.reduce((sum, i) => sum + i.ownSize, 0),
       ownSize: input.ownSize,
