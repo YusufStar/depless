@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parseRegistryDoc } from '../src/registry.ts';
 
+// Plain output even when the test runs under a TTY that sets FORCE_COLOR (e.g. npm publish in a terminal).
+const { FORCE_COLOR, ...env } = { ...process.env, NO_COLOR: '1' };
 const cli = (...args: string[]) =>
-  spawnSync(process.execPath, ['src/cli.ts', 'analyze', 'test/fixture', ...args], { encoding: 'utf8' });
+  spawnSync(process.execPath, ['src/cli.ts', 'analyze', 'test/fixture', ...args], { encoding: 'utf8', env });
 
 test('fixture verdicts, usage and risk', () => {
   const res = cli('--json', '--offline', '--fail-on', 'none');
