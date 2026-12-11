@@ -3,6 +3,7 @@ import { scanProject } from './scan.ts';
 import { collectDeps, readJson } from './deps.ts';
 import { fetchRegistry } from './registry.ts';
 import { aliases, mentions, score, verdict, type Verdict } from './score.ts';
+import { agentPrompt, detectPm, uninstallCommand, type Pm } from './next.ts';
 
 export interface Row {
   name: string;
@@ -25,9 +26,16 @@ export interface Summary {
   unparsed: number;
 }
 
+export interface NextSteps {
+  packageManager: Pm;
+  remove: string | null; // uninstall command for every REMOVE
+  inlinePrompt: string | null; // prompt for a coding agent, for every installed INLINE
+}
+
 export interface Result {
   rows: Row[];
   summary: Summary;
+  nextSteps: NextSteps;
   unparsed: string[];
 }
 
@@ -95,8 +103,16 @@ export async function analyze(dir: string, offline: boolean): Promise<Result> {
   const rows = items
     .map((x) => x.row)
     .sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || b.transitiveCount - a.transitiveCount || a.name.localeCompare(b.name));
+  const pm = detectPm(dir);
+  const toRemove = rows.filter((r) => r.verdict === 'remove').map((r) => r.name);
+  const toInline = rows.filter((r) => r.verdict === 'inline' && !r.risk.includes('not-installed'));
   return {
     rows,
+    nextSteps: {
+      packageManager: pm,
+      remove: toRemove.length ? uninstallCommand(pm, toRemove) : null,
+      inlinePrompt: toInline.length ? agentPrompt(toInline, pm) : null,
+    },
     summary: {
       total: rows.length,
       removable: rows.filter((r) => r.verdict === 'remove' || r.verdict === 'inline').length,

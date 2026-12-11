@@ -46,5 +46,15 @@ export function renderTable(res: Result): string {
     lines.push(`${s.removable}/${s.total} dependencies can be removed or inlined`);
     lines.push(styleText('bold', `→ ${s.freedPackages} fewer packages, ${formatBytes(s.freedBytes)} less.`));
   }
+  const next = res.nextSteps;
+  if (next.remove || next.inlinePrompt) lines.push('', styleText('bold', 'Next steps'));
+  if (next.remove) {
+    lines.push('', 'Remove the unused ones (depless fix asks before running it):');
+    lines.push(`  ${next.remove}`, '  npx depless fix');
+  }
+  if (next.inlinePrompt) {
+    lines.push('', 'Inline the small ones: paste this into your coding agent (Claude Code, Codex, Cursor):', '');
+    lines.push(...next.inlinePrompt.split('\n').map((l) => styleText('dim', `  ${l}`)));
+  }
   return lines.join('\n');
 }

@@ -71,3 +71,28 @@ test('parseRegistryDoc', () => {
   assert.deepEqual(parseRegistryDoc(doc, '1.0.0'), { maintainers: 1, published: '2020-01-01T00:00:00.000Z', deprecated: true });
   assert.deepEqual(parseRegistryDoc({}, '1.0.0'), { maintainers: 0, published: null, deprecated: false });
 });
+
+test('next steps in table and JSON', () => {
+  const out = cli('--offline', '--fail-on', 'none').stdout;
+  assert.match(out, /Next steps/);
+  assert.match(out, /npm uninstall unused-pkg/);
+  assert.match(out, /npx depless fix/);
+  assert.match(out, /- tiny-utils: a, b/);
+
+  const { nextSteps } = JSON.parse(cli('--json', '--offline', '--fail-on', 'none').stdout);
+  assert.equal(nextSteps.packageManager, 'npm');
+  assert.equal(nextSteps.remove, 'npm uninstall unused-pkg');
+  assert.match(nextSteps.inlinePrompt, /- tiny-utils: a, b/);
+});
+
+test('fix', () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ['src/cli.ts', 'fix', 'test/fixture', ...args], { encoding: 'utf8', env, input: '' });
+  const dry = run('--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /unused-pkg/);
+  assert.match(dry.stdout, /npm uninstall unused-pkg/);
+  const unconfirmed = run(); // stdin is not a TTY and no --yes: refuse instead of guessing
+  assert.equal(unconfirmed.status, 2);
+  assert.match(unconfirmed.stderr, /--yes/);
+});
