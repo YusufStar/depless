@@ -1,17 +1,30 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { readJson } from './deps.ts';
 
 export type Pm = 'npm' | 'pnpm' | 'yarn' | 'bun';
 
-/** The package manager the project uses: `packageManager` field first, then its lockfile, npm by default. */
-export function detectPm(dir: string): Pm {
-  const declared = String(readJson(join(dir, 'package.json')).packageManager ?? '').split('@')[0];
+function pmAt(dir: string): Pm | null {
+  const file = join(dir, 'package.json');
+  const declared = existsSync(file) ? String(readJson(file).packageManager ?? '').split('@')[0] : '';
   if (declared === 'pnpm' || declared === 'yarn' || declared === 'bun' || declared === 'npm') return declared;
   if (existsSync(join(dir, 'pnpm-lock.yaml'))) return 'pnpm';
   if (existsSync(join(dir, 'yarn.lock'))) return 'yarn';
   if (existsSync(join(dir, 'bun.lock')) || existsSync(join(dir, 'bun.lockb'))) return 'bun';
-  return 'npm';
+  if (existsSync(join(dir, 'package-lock.json'))) return 'npm';
+  return null;
+}
+
+/**
+ * The package manager the project uses: `packageManager` field first, then its lockfile, npm by default.
+ * Looks in parent folders too, so a package inside a workspace gets the workspace's package manager.
+ */
+export function detectPm(dir: string): Pm {
+  for (let d = resolve(dir); ; d = dirname(d)) {
+    const pm = pmAt(d);
+    if (pm) return pm;
+    if (dirname(d) === d) return 'npm';
+  }
 }
 
 export const uninstallArgs = (pm: Pm, names: string[]): string[] => [pm === 'npm' ? 'uninstall' : 'remove', ...names];

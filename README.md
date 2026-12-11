@@ -181,7 +181,7 @@ depless reads your project on your machine. The only network traffic is one requ
 
 ## Limits
 
-- One package at a time. Workspaces and monorepos are not analyzed as a whole yet: run it in each package.
+- One package at a time. In a workspace or monorepo, run it in each package: it follows imports that leave the package (relative paths and tsconfig `paths`, such as a worker importing `@/lib/...` from a web app) and uses the workspace's package manager.
 - Imports inside `.vue`, `.svelte` and `.astro` files are not parsed. A package used only there is found by name and kept, never marked REMOVE.
 - Dynamic `import()` counts as ambiguous usage.
 - `@types/*` packages are left out: they hold no runtime code.

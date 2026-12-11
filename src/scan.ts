@@ -1,8 +1,8 @@
 import { parseSync } from 'oxc-parser';
 import { builtinModules } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export interface Usage {
   exports: Set<string>;
@@ -65,13 +65,17 @@ function requireSpec(n: Node | null | undefined): string | null {
 
 const nameOf = (id: Node): string => id.name ?? id.value;
 
-/** Adds what `code` uses from each package to `usage`. Returns false if the file does not parse. */
-export function scanSource(file: string, code: string, usage: UsageMap): boolean {
+/**
+ * Adds what `code` uses from each package to `usage`. Returns false if the file does not parse.
+ * Every runtime import specifier, local ones included, goes into `specs` when given.
+ */
+export function scanSource(file: string, code: string, usage: UsageMap, specs?: Set<string>): boolean {
   const { program, errors } = parseSync(file, code);
   if (errors.length) return false;
 
   const use = (spec: unknown, exp: string | null): void => {
     if (typeof spec !== 'string') return;
+    specs?.add(spec);
     const p = packageOf(spec);
     if (!p) return;
     let u = usage.get(p.name);
@@ -165,22 +169,130 @@ export interface ScanResult {
   text: string;
 }
 
+/** JSON with comments and trailing commas, as tsconfig allows. */
+function parseJsonc(text: string): any {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out += c;
+      if (c === '\\') out += text[++i] ?? '';
+      else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else out += c;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+interface Alias { prefix: string; suffix: string; wildcard: boolean; targets: string[] }
+
+/** `compilerOptions.paths` from the package's tsconfig.json, with targets made absolute. */
+// ponytail: reads only the package's own tsconfig.json, not `extends`; follow extends if a project needs it
+function readAliases(dir: string): Alias[] {
+  let options: any;
+  try {
+    options = parseJsonc(readFileSync(join(dir, 'tsconfig.json'), 'utf8')).compilerOptions ?? {};
+  } catch {
+    return [];
+  }
+  const base = resolve(dir, options.baseUrl ?? '.');
+  return Object.entries<string[]>(options.paths ?? {}).map(([pattern, targets]) => {
+    const star = pattern.indexOf('*');
+    return {
+      prefix: star === -1 ? pattern : pattern.slice(0, star),
+      suffix: star === -1 ? '' : pattern.slice(star + 1),
+      wildcard: star !== -1,
+      targets: targets.map((t) => resolve(base, t)),
+    };
+  });
+}
+
+const isFile = (p: string): boolean => {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const TS_EXTS = ['.ts', '.tsx', '.mts', '.cts'];
+const EXTS = [...TS_EXTS, '.js', '.jsx', '.mjs', '.cjs'];
+
+function resolveFile(p: string): string | null {
+  const candidates = [p, ...EXTS.map((e) => p + e), ...EXTS.map((e) => join(p, 'index' + e))];
+  const js = p.match(/\.[cm]?jsx?$/); // `./x.js` written for a `./x.ts` source
+  if (js) candidates.push(...TS_EXTS.map((e) => p.slice(0, -js[0].length) + e));
+  return candidates.find(isFile) ?? null;
+}
+
+/** The local file a specifier points to: relative, or through a tsconfig path alias. Null for packages. */
+function resolveLocal(spec: string, fromDir: string, aliases: Alias[]): string | null {
+  if (spec.startsWith('./') || spec.startsWith('../')) return resolveFile(resolve(fromDir, spec));
+  for (const a of aliases) {
+    const hit = a.wildcard ? spec.startsWith(a.prefix) && spec.endsWith(a.suffix) && spec.length >= a.prefix.length + a.suffix.length : spec === a.prefix;
+    if (!hit) continue;
+    const middle = a.wildcard ? spec.slice(a.prefix.length, spec.length - a.suffix.length) : '';
+    for (const t of a.targets) {
+      const found = resolveFile(a.wildcard ? t.replace('*', middle) : t);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Scans the package's files, then every source file outside the package that they import through a
+ * relative path or a tsconfig path alias (a workspace app importing another app's code), so a package
+ * used only there is never called unused.
+ */
 export function scanProject(dir: string): ScanResult {
+  const root = resolve(dir);
   const usage: UsageMap = new Map();
   const unparsed: string[] = [];
   const text: string[] = [];
-  const rootConfigs = readdirSync(dir).filter((f) => ROOT_CONFIG.test(f));
-  for (const f of new Set([...listFiles(dir), ...rootConfigs])) {
-    const isSource = SOURCE.test(f) && !DECLARATION.test(f);
-    if (!isSource && !TEXT.test(f) && !rootConfigs.includes(f)) continue;
+  const aliases = readAliases(root);
+  const followed = new Set<string>();
+  const queue: string[] = [];
+
+  const scanFile = (abs: string, name: string, parse: boolean): void => {
     let code: string;
     try {
-      code = readFileSync(join(dir, f), 'utf8');
+      code = readFileSync(abs, 'utf8');
     } catch {
-      continue; // listed by git but deleted, or a directory
+      return; // listed by git but deleted, or a directory
     }
     text.push(code);
-    if (isSource && !scanSource(f, code, usage)) unparsed.push(f);
+    if (!parse) return;
+    const specs = new Set<string>();
+    if (!scanSource(name, code, usage, specs)) return void unparsed.push(name);
+    for (const spec of specs) {
+      const target = resolveLocal(spec, dirname(abs), aliases);
+      if (!target || followed.has(target) || target.split(/[\\/]/).includes('node_modules')) continue;
+      const rel = relative(root, target);
+      if (rel.startsWith('..') || isAbsolute(rel)) {
+        followed.add(target);
+        queue.push(target);
+      }
+    }
+  };
+
+  const rootConfigs = readdirSync(root).filter((f) => ROOT_CONFIG.test(f));
+  for (const f of new Set([...listFiles(root), ...rootConfigs])) {
+    const isSource = SOURCE.test(f) && !DECLARATION.test(f);
+    if (!isSource && !TEXT.test(f) && !rootConfigs.includes(f)) continue;
+    scanFile(join(root, f), f, isSource);
+  }
+  for (let target = queue.shift(); target; target = queue.shift()) {
+    if (SOURCE.test(target) && !DECLARATION.test(target)) scanFile(target, relative(root, target), true);
   }
   return { usage, unparsed, text: text.join('\n') };
 }

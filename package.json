@@ -1,6 +1,6 @@
 {
   "name": "depless",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "See what your code really uses from each dependency, then remove or inline the ones you don't need. Your coding agent writes the code, your tests check it, everything rolls back if they fail.",
   "type": "module",
   "bin": {
